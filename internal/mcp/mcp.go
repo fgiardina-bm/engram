@@ -17,11 +17,44 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/Gentleman-Programming/engram/internal/store"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
+
+// SessionContext tracks the active project for the current MCP session.
+// Set by mem_session_start, used to validate mutations.
+type SessionContext struct {
+	mu            sync.RWMutex
+	activeProject string
+}
+
+func (sc *SessionContext) SetProject(project string) {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.activeProject = project
+}
+
+func (sc *SessionContext) GetProject() string {
+	sc.mu.RLock()
+	defer sc.mu.RUnlock()
+	return sc.activeProject
+}
+
+// SetProjectIfEmpty sets the active project only if not already set.
+// Called implicitly by tools that receive a project parameter.
+func (sc *SessionContext) SetProjectIfEmpty(project string) {
+	if project == "" {
+		return
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if sc.activeProject == "" {
+		sc.activeProject = project
+	}
+}
 
 var suggestTopicKey = store.SuggestTopicKey
 
@@ -132,7 +165,8 @@ func NewServerWithTools(s *store.Store, allowlist map[string]bool) *server.MCPSe
 		server.WithInstructions(serverInstructions),
 	)
 
-	registerTools(srv, s, allowlist)
+	sc := &SessionContext{}
+	registerTools(srv, s, allowlist, sc)
 	return srv
 }
 
@@ -145,7 +179,7 @@ func shouldRegister(name string, allowlist map[string]bool) bool {
 	return allowlist[name]
 }
 
-func registerTools(srv *server.MCPServer, s *store.Store, allowlist map[string]bool) {
+func registerTools(srv *server.MCPServer, s *store.Store, allowlist map[string]bool, sc *SessionContext) {
 	// ─── mem_search (profile: agent, core — always in context) ─────────
 	if shouldRegister("mem_search", allowlist) {
 		srv.AddTool(
@@ -173,7 +207,7 @@ func registerTools(srv *server.MCPServer, s *store.Store, allowlist map[string]b
 					mcp.Description("Max results (default: 10, max: 20)"),
 				),
 			),
-			handleSearch(s),
+			handleSearch(s, sc),
 		)
 	}
 
@@ -236,7 +270,7 @@ Examples:
 					mcp.Description("Optional topic identifier for upserts (e.g. architecture/auth-model). Reuses and updates the latest observation in same project+scope."),
 				),
 			),
-			handleSave(s),
+			handleSave(s, sc),
 		)
 	}
 
@@ -273,8 +307,11 @@ Examples:
 				mcp.WithString("topic_key",
 					mcp.Description("New topic key (normalized internally)"),
 				),
+				mcp.WithBoolean("force",
+					mcp.Description("Allow cross-project update. Required when updating an observation from a different project than the current session."),
+				),
 			),
-			handleUpdate(s),
+			handleUpdate(s, sc),
 		)
 	}
 
@@ -321,8 +358,11 @@ Examples:
 				mcp.WithBoolean("hard_delete",
 					mcp.Description("If true, permanently deletes the observation"),
 				),
+				mcp.WithBoolean("force",
+					mcp.Description("Allow cross-project delete. Required when deleting an observation from a different project than the current session."),
+				),
 			),
-			handleDelete(s),
+			handleDelete(s, sc),
 		)
 	}
 
@@ -348,7 +388,7 @@ Examples:
 					mcp.Description("Project name"),
 				),
 			),
-			handleSavePrompt(s),
+			handleSavePrompt(s, sc),
 		)
 	}
 
@@ -372,7 +412,7 @@ Examples:
 					mcp.Description("Number of observations to retrieve (default: 20)"),
 				),
 			),
-			handleContext(s),
+			handleContext(s, sc),
 		)
 	}
 
@@ -489,7 +529,7 @@ GUIDELINES:
 					mcp.Description("Project name"),
 				),
 			),
-			handleSessionSummary(s),
+			handleSessionSummary(s, sc),
 		)
 	}
 
@@ -516,7 +556,7 @@ GUIDELINES:
 					mcp.Description("Working directory"),
 				),
 			),
-			handleSessionStart(s),
+			handleSessionStart(s, sc),
 		)
 	}
 
@@ -572,20 +612,22 @@ Duplicates are automatically detected and skipped — safe to call multiple time
 					mcp.Description("Source identifier (e.g. 'subagent-stop', 'session-end')"),
 				),
 			),
-			handleCapturePassive(s),
+			handleCapturePassive(s, sc),
 		)
 	}
 }
 
 // ─── Tool Handlers ───────────────────────────────────────────────────────────
 
-func handleSearch(s *store.Store) server.ToolHandlerFunc {
+func handleSearch(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		query, _ := req.GetArguments()["query"].(string)
 		typ, _ := req.GetArguments()["type"].(string)
 		project, _ := req.GetArguments()["project"].(string)
 		scope, _ := req.GetArguments()["scope"].(string)
 		limit := intArg(req, "limit", 10)
+
+		sc.SetProjectIfEmpty(project)
 
 		results, err := s.Search(query, store.SearchOptions{
 			Type:    typ,
@@ -627,7 +669,7 @@ func handleSearch(s *store.Store) server.ToolHandlerFunc {
 	}
 }
 
-func handleSave(s *store.Store) server.ToolHandlerFunc {
+func handleSave(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		title, _ := req.GetArguments()["title"].(string)
 		content, _ := req.GetArguments()["content"].(string)
@@ -636,6 +678,8 @@ func handleSave(s *store.Store) server.ToolHandlerFunc {
 		project, _ := req.GetArguments()["project"].(string)
 		scope, _ := req.GetArguments()["scope"].(string)
 		topicKey, _ := req.GetArguments()["topic_key"].(string)
+
+		sc.SetProjectIfEmpty(project)
 
 		if typ == "" {
 			typ = "manual"
@@ -693,11 +737,31 @@ func handleSuggestTopicKey() server.ToolHandlerFunc {
 	}
 }
 
-func handleUpdate(s *store.Store) server.ToolHandlerFunc {
+func handleUpdate(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		id := int64(intArg(req, "id", 0))
 		if id == 0 {
 			return mcp.NewToolResultError("id is required"), nil
+		}
+
+		force := boolArg(req, "force", false)
+
+		// Cross-project validation: fetch observation and check ownership
+		if activeProj := sc.GetProject(); activeProj != "" && !force {
+			obs, err := s.GetObservation(id)
+			if err != nil {
+				return mcp.NewToolResultError(fmt.Sprintf("Observation #%d not found", id)), nil
+			}
+			obsProject := ""
+			if obs.Project != nil {
+				obsProject = *obs.Project
+			}
+			if obsProject != activeProj {
+				return mcp.NewToolResultError(fmt.Sprintf(
+					"Cannot update observation #%d: it belongs to project %q but current session is in project %q. Use mem_update with force=true to override cross-project updates.",
+					id, obsProject, activeProj,
+				)), nil
+			}
 		}
 
 		update := store.UpdateObservationParams{}
@@ -742,11 +806,31 @@ func handleUpdate(s *store.Store) server.ToolHandlerFunc {
 	}
 }
 
-func handleDelete(s *store.Store) server.ToolHandlerFunc {
+func handleDelete(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		id := int64(intArg(req, "id", 0))
 		if id == 0 {
 			return mcp.NewToolResultError("id is required"), nil
+		}
+
+		force := boolArg(req, "force", false)
+
+		// Cross-project validation: fetch observation and check ownership
+		if activeProj := sc.GetProject(); activeProj != "" && !force {
+			obs, err := s.GetObservation(id)
+			if err != nil {
+				return mcp.NewToolResultError(fmt.Sprintf("Observation #%d not found", id)), nil
+			}
+			obsProject := ""
+			if obs.Project != nil {
+				obsProject = *obs.Project
+			}
+			if obsProject != activeProj {
+				return mcp.NewToolResultError(fmt.Sprintf(
+					"Cannot delete observation #%d: it belongs to project %q but current session is in project %q. Use mem_delete with force=true to override cross-project deletes.",
+					id, obsProject, activeProj,
+				)), nil
+			}
 		}
 
 		hardDelete := boolArg(req, "hard_delete", false)
@@ -762,11 +846,13 @@ func handleDelete(s *store.Store) server.ToolHandlerFunc {
 	}
 }
 
-func handleSavePrompt(s *store.Store) server.ToolHandlerFunc {
+func handleSavePrompt(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		content, _ := req.GetArguments()["content"].(string)
 		sessionID, _ := req.GetArguments()["session_id"].(string)
 		project, _ := req.GetArguments()["project"].(string)
+
+		sc.SetProjectIfEmpty(project)
 
 		if sessionID == "" {
 			sessionID = defaultSessionID(project)
@@ -788,10 +874,12 @@ func handleSavePrompt(s *store.Store) server.ToolHandlerFunc {
 	}
 }
 
-func handleContext(s *store.Store) server.ToolHandlerFunc {
+func handleContext(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		project, _ := req.GetArguments()["project"].(string)
 		scope, _ := req.GetArguments()["scope"].(string)
+
+		sc.SetProjectIfEmpty(project)
 
 		context, err := s.FormatContext(project, scope)
 		if err != nil {
@@ -929,11 +1017,13 @@ func handleGetObservation(s *store.Store) server.ToolHandlerFunc {
 	}
 }
 
-func handleSessionSummary(s *store.Store) server.ToolHandlerFunc {
+func handleSessionSummary(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		content, _ := req.GetArguments()["content"].(string)
 		sessionID, _ := req.GetArguments()["session_id"].(string)
 		project, _ := req.GetArguments()["project"].(string)
+
+		sc.SetProjectIfEmpty(project)
 
 		if sessionID == "" {
 			sessionID = defaultSessionID(project)
@@ -957,7 +1047,7 @@ func handleSessionSummary(s *store.Store) server.ToolHandlerFunc {
 	}
 }
 
-func handleSessionStart(s *store.Store) server.ToolHandlerFunc {
+func handleSessionStart(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		id, _ := req.GetArguments()["id"].(string)
 		project, _ := req.GetArguments()["project"].(string)
@@ -966,6 +1056,8 @@ func handleSessionStart(s *store.Store) server.ToolHandlerFunc {
 		if err := s.CreateSession(id, project, directory); err != nil {
 			return mcp.NewToolResultError("Failed to start session: " + err.Error()), nil
 		}
+
+		sc.SetProject(project)
 
 		return mcp.NewToolResultText(fmt.Sprintf("Session %q started for project %q", id, project)), nil
 	}
@@ -984,12 +1076,14 @@ func handleSessionEnd(s *store.Store) server.ToolHandlerFunc {
 	}
 }
 
-func handleCapturePassive(s *store.Store) server.ToolHandlerFunc {
+func handleCapturePassive(s *store.Store, sc *SessionContext) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		content, _ := req.GetArguments()["content"].(string)
 		sessionID, _ := req.GetArguments()["session_id"].(string)
 		project, _ := req.GetArguments()["project"].(string)
 		source, _ := req.GetArguments()["source"].(string)
+
+		sc.SetProjectIfEmpty(project)
 
 		if content == "" {
 			return mcp.NewToolResultError("content is required — include text with a '## Key Learnings:' section"), nil

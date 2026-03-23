@@ -315,6 +315,26 @@ func (s *Server) handleUpdateObservation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// Cross-project validation: if current_project is provided, check ownership
+	if currentProject := r.URL.Query().Get("current_project"); currentProject != "" && !queryBool(r, "force", false) {
+		obs, err := s.store.GetObservation(id)
+		if err != nil {
+			jsonError(w, http.StatusNotFound, "observation not found")
+			return
+		}
+		obsProject := ""
+		if obs.Project != nil {
+			obsProject = *obs.Project
+		}
+		if obsProject != currentProject {
+			jsonError(w, http.StatusForbidden, fmt.Sprintf(
+				"Cannot update observation #%d: it belongs to project %q but current_project is %q. Add force=true to override.",
+				id, obsProject, currentProject,
+			))
+			return
+		}
+	}
+
 	obs, err := s.store.UpdateObservation(id, body)
 	if err != nil {
 		jsonError(w, http.StatusNotFound, err.Error())
@@ -331,6 +351,26 @@ func (s *Server) handleDeleteObservation(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid observation id")
 		return
+	}
+
+	// Cross-project validation: if current_project is provided, check ownership
+	if currentProject := r.URL.Query().Get("current_project"); currentProject != "" && !queryBool(r, "force", false) {
+		obs, err := s.store.GetObservation(id)
+		if err != nil {
+			jsonError(w, http.StatusNotFound, "observation not found")
+			return
+		}
+		obsProject := ""
+		if obs.Project != nil {
+			obsProject = *obs.Project
+		}
+		if obsProject != currentProject {
+			jsonError(w, http.StatusForbidden, fmt.Sprintf(
+				"Cannot delete observation #%d: it belongs to project %q but current_project is %q. Add force=true to override.",
+				id, obsProject, currentProject,
+			))
+			return
+		}
 	}
 
 	hard := queryBool(r, "hard", false)

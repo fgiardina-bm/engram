@@ -85,7 +85,7 @@ func TestHandleSuggestTopicKeyRequiresInput(t *testing.T) {
 
 func TestHandleSaveSuggestsTopicKeyWhenMissing(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleSave(s)
+	h := handleSave(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"title":   "Auth architecture",
@@ -110,7 +110,7 @@ func TestHandleSaveSuggestsTopicKeyWhenMissing(t *testing.T) {
 
 func TestHandleSaveDoesNotSuggestWhenTopicKeyProvided(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleSave(s)
+	h := handleSave(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"title":     "Auth architecture",
@@ -136,7 +136,7 @@ func TestHandleSaveDoesNotSuggestWhenTopicKeyProvided(t *testing.T) {
 
 func TestHandleCapturePassiveExtractsAndSaves(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleCapturePassive(s)
+	h := handleCapturePassive(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"content": "## Key Learnings:\n\n1. bcrypt cost=12 is the right balance for our server\n2. JWT refresh tokens need atomic rotation to prevent races\n",
@@ -162,7 +162,7 @@ func TestHandleCapturePassiveExtractsAndSaves(t *testing.T) {
 
 func TestHandleCapturePassiveRequiresContent(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleCapturePassive(s)
+	h := handleCapturePassive(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"project": "engram",
@@ -179,7 +179,7 @@ func TestHandleCapturePassiveRequiresContent(t *testing.T) {
 
 func TestHandleCapturePassiveWithNoLearningSection(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleCapturePassive(s)
+	h := handleCapturePassive(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"content": "plain text without learning headers",
@@ -202,7 +202,7 @@ func TestHandleCapturePassiveWithNoLearningSection(t *testing.T) {
 
 func TestHandleCapturePassiveDefaultsSourceAndSession(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleCapturePassive(s)
+	h := handleCapturePassive(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"content": "## Key Learnings:\n\n1. This learning is long enough to be persisted with default source",
@@ -231,7 +231,7 @@ func TestHandleCapturePassiveDefaultsSourceAndSession(t *testing.T) {
 
 func TestHandleCapturePassiveReturnsToolErrorOnStoreFailure(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleCapturePassive(s)
+	h := handleCapturePassive(s, &SessionContext{})
 
 	// Force FK failure: explicit session_id that does not exist.
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
@@ -304,7 +304,7 @@ func TestHandleSearchAndCRUDHandlers(t *testing.T) {
 		t.Fatalf("add observation: %v", err)
 	}
 
-	search := handleSearch(s)
+	search := handleSearch(s, &SessionContext{})
 	searchReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"query":   "panic",
 		"project": "engram",
@@ -322,7 +322,7 @@ func TestHandleSearchAndCRUDHandlers(t *testing.T) {
 		t.Fatalf("expected non-empty search result")
 	}
 
-	update := handleUpdate(s)
+	update := handleUpdate(s, &SessionContext{})
 	updateReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"id":    float64(obsID),
 		"title": "Fix parser panic",
@@ -347,7 +347,7 @@ func TestHandleSearchAndCRUDHandlers(t *testing.T) {
 		t.Fatalf("unexpected get error: %s", callResultText(t, getRes))
 	}
 
-	deleteHandler := handleDelete(s)
+	deleteHandler := handleDelete(s, &SessionContext{})
 	delReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"id":          float64(obsID),
 		"hard_delete": true,
@@ -381,7 +381,7 @@ func TestHandlePromptContextStatsTimelineAndSessionHandlers(t *testing.T) {
 		t.Fatalf("add observation: %v", err)
 	}
 
-	savePrompt := handleSavePrompt(s)
+	savePrompt := handleSavePrompt(s, &SessionContext{})
 	savePromptReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"content": "how do we fix auth race conditions?",
 		"project": "engram",
@@ -394,7 +394,7 @@ func TestHandlePromptContextStatsTimelineAndSessionHandlers(t *testing.T) {
 		t.Fatalf("unexpected save prompt error: %s", callResultText(t, savePromptRes))
 	}
 
-	contextHandler := handleContext(s)
+	contextHandler := handleContext(s, &SessionContext{})
 	contextReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"project": "engram",
 		"scope":   "project",
@@ -438,7 +438,7 @@ func TestHandlePromptContextStatsTimelineAndSessionHandlers(t *testing.T) {
 		t.Fatalf("unexpected timeline error: %s", callResultText(t, timelineRes))
 	}
 
-	sessionSummary := handleSessionSummary(s)
+	sessionSummary := handleSessionSummary(s, &SessionContext{})
 	summaryReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"project": "engram",
 		"content": "## Goal\nImprove tests",
@@ -451,7 +451,7 @@ func TestHandlePromptContextStatsTimelineAndSessionHandlers(t *testing.T) {
 		t.Fatalf("unexpected session summary error: %s", callResultText(t, summaryRes))
 	}
 
-	sessionStart := handleSessionStart(s)
+	sessionStart := handleSessionStart(s, &SessionContext{})
 	startReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"id":        "s-new",
 		"project":   "engram",
@@ -482,7 +482,7 @@ func TestHandlePromptContextStatsTimelineAndSessionHandlers(t *testing.T) {
 func TestMCPHandlersErrorBranches(t *testing.T) {
 	s := newMCPTestStore(t)
 
-	search := handleSearch(s)
+	search := handleSearch(s, &SessionContext{})
 	noResultsReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"query": "definitely-no-hit"}}}
 	noResultsRes, err := search(context.Background(), noResultsReq)
 	if err != nil {
@@ -495,7 +495,7 @@ func TestMCPHandlersErrorBranches(t *testing.T) {
 		t.Fatalf("expected no memories response")
 	}
 
-	update := handleUpdate(s)
+	update := handleUpdate(s, &SessionContext{})
 	missingIDRes, err := update(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{}}})
 	if err != nil {
 		t.Fatalf("update missing id error: %v", err)
@@ -513,7 +513,7 @@ func TestMCPHandlersErrorBranches(t *testing.T) {
 		t.Fatalf("expected update no fields to return tool error")
 	}
 
-	deleteHandler := handleDelete(s)
+	deleteHandler := handleDelete(s, &SessionContext{})
 	delMissingIDRes, err := deleteHandler(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{}}})
 	if err != nil {
 		t.Fatalf("delete missing id error: %v", err)
@@ -571,7 +571,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 		t.Fatalf("close store: %v", err)
 	}
 
-	searchRes, err := handleSearch(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"query": "title"}}})
+	searchRes, err := handleSearch(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"query": "title"}}})
 	if err != nil {
 		t.Fatalf("closed store search call: %v", err)
 	}
@@ -579,7 +579,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 		t.Fatalf("expected search to return tool error when store is closed")
 	}
 
-	updateRes, err := handleUpdate(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"id": 1.0, "title": "new"}}})
+	updateRes, err := handleUpdate(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"id": 1.0, "title": "new"}}})
 	if err != nil {
 		t.Fatalf("closed store update call: %v", err)
 	}
@@ -587,7 +587,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 		t.Fatalf("expected update to return tool error when store is closed")
 	}
 
-	deleteRes, err := handleDelete(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"id": 1.0}}})
+	deleteRes, err := handleDelete(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"id": 1.0}}})
 	if err != nil {
 		t.Fatalf("closed store delete call: %v", err)
 	}
@@ -595,7 +595,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 		t.Fatalf("expected delete to return tool error when store is closed")
 	}
 
-	promptRes, err := handleSavePrompt(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"content": "prompt", "project": "engram"}}})
+	promptRes, err := handleSavePrompt(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"content": "prompt", "project": "engram"}}})
 	if err != nil {
 		t.Fatalf("closed store save prompt call: %v", err)
 	}
@@ -603,7 +603,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 		t.Fatalf("expected save prompt to return tool error when store is closed")
 	}
 
-	contextRes, err := handleContext(s)(context.Background(), mcppkg.CallToolRequest{})
+	contextRes, err := handleContext(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{})
 	if err != nil {
 		t.Fatalf("closed store context call: %v", err)
 	}
@@ -635,7 +635,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 		t.Fatalf("expected get observation to return tool error when store is closed")
 	}
 
-	sessionSummaryRes, err := handleSessionSummary(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"project": "engram", "content": "summary"}}})
+	sessionSummaryRes, err := handleSessionSummary(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"project": "engram", "content": "summary"}}})
 	if err != nil {
 		t.Fatalf("closed store session summary call: %v", err)
 	}
@@ -643,7 +643,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 		t.Fatalf("expected session summary to return tool error when store is closed")
 	}
 
-	sessionStartRes, err := handleSessionStart(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"id": "s1", "project": "engram"}}})
+	sessionStartRes, err := handleSessionStart(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{"id": "s1", "project": "engram"}}})
 	if err != nil {
 		t.Fatalf("closed store session start call: %v", err)
 	}
@@ -663,7 +663,7 @@ func TestMCPHandlersReturnErrorsWhenStoreClosed(t *testing.T) {
 func TestMCPAdditionalCoverageBranches(t *testing.T) {
 	s := newMCPTestStore(t)
 
-	contextRes, err := handleContext(s)(context.Background(), mcppkg.CallToolRequest{})
+	contextRes, err := handleContext(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{})
 	if err != nil {
 		t.Fatalf("context empty store: %v", err)
 	}
@@ -710,7 +710,7 @@ func TestMCPAdditionalCoverageBranches(t *testing.T) {
 		t.Fatalf("expected timeline session/after sections, got %q", text)
 	}
 
-	save := handleSave(s)
+	save := handleSave(s, &SessionContext{})
 	saveReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"title":   "Default values",
 		"content": "Ensure defaults for type and session are used",
@@ -776,7 +776,7 @@ func TestHandleUpdateAcceptsAllOptionalFields(t *testing.T) {
 		t.Fatalf("add observation: %v", err)
 	}
 
-	res, err := handleUpdate(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
+	res, err := handleUpdate(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"id":        float64(id),
 		"title":     "Updated",
 		"content":   "Updated content",
@@ -799,7 +799,7 @@ func TestHandleContextWithSessionOnlyUsesNoneProjects(t *testing.T) {
 		t.Fatalf("create session: %v", err)
 	}
 
-	res, err := handleContext(s)(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
+	res, err := handleContext(s, &SessionContext{})(context.Background(), mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"project": "engram",
 	}}})
 	if err != nil {
@@ -900,6 +900,99 @@ func TestHandleGetObservationIncludesTopicAndToolMetadata(t *testing.T) {
 	text := callResultText(t, res)
 	if !strings.Contains(text, "Topic: architecture/auth-model") || !strings.Contains(text, "Tool: mcp-passive") {
 		t.Fatalf("expected topic and tool metadata in output, got %q", text)
+	}
+}
+
+// ─── Implicit Project Setting Tests ──────────────────────────────────────────
+
+func TestSetProjectIfEmpty(t *testing.T) {
+	sc := &SessionContext{}
+
+	// 1. Fresh SessionContext has empty project
+	if got := sc.GetProject(); got != "" {
+		t.Fatalf("expected empty project on fresh SessionContext, got %q", got)
+	}
+
+	// 2. Empty string does not set project
+	sc.SetProjectIfEmpty("")
+	if got := sc.GetProject(); got != "" {
+		t.Fatalf("expected empty project after SetProjectIfEmpty(\"\"), got %q", got)
+	}
+
+	// 3. First non-empty project is set
+	sc.SetProjectIfEmpty("foo")
+	if got := sc.GetProject(); got != "foo" {
+		t.Fatalf("expected project \"foo\" after SetProjectIfEmpty(\"foo\"), got %q", got)
+	}
+
+	// 4. Second call with different project does NOT overwrite (first-write-wins)
+	sc.SetProjectIfEmpty("bar")
+	if got := sc.GetProject(); got != "foo" {
+		t.Fatalf("expected project to remain \"foo\" after SetProjectIfEmpty(\"bar\"), got %q", got)
+	}
+}
+
+func TestImplicitProjectFromMemSaveEnablesCrossProjectValidation(t *testing.T) {
+	s := newMCPTestStore(t)
+	sc := &SessionContext{}
+
+	// 1. Fresh SessionContext — no project set
+	if got := sc.GetProject(); got != "" {
+		t.Fatalf("expected empty activeProject, got %q", got)
+	}
+
+	// 2. Call mem_save with project "foo" — should implicitly set activeProject
+	saveHandler := handleSave(s, sc)
+	saveReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
+		"title":   "Test observation",
+		"content": "Some content",
+		"type":    "decision",
+		"project": "foo",
+	}}}
+	saveRes, err := saveHandler(context.Background(), saveReq)
+	if err != nil {
+		t.Fatalf("save handler error: %v", err)
+	}
+	if saveRes.IsError {
+		t.Fatalf("unexpected save error: %s", callResultText(t, saveRes))
+	}
+
+	if got := sc.GetProject(); got != "foo" {
+		t.Fatalf("expected activeProject \"foo\" after mem_save, got %q", got)
+	}
+
+	// 3. Create an observation in project "bar" directly in the store
+	if err := s.CreateSession("s-bar", "bar", "/tmp/bar"); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	barObsID, err := s.AddObservation(store.AddObservationParams{
+		SessionID: "s-bar",
+		Type:      "decision",
+		Title:     "Bar observation",
+		Content:   "Bar content",
+		Project:   "bar",
+		Scope:     "project",
+	})
+	if err != nil {
+		t.Fatalf("add bar observation: %v", err)
+	}
+
+	// 4. mem_update on bar observation WITHOUT force should be REJECTED
+	updateHandler := handleUpdate(s, sc)
+	updateReq := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
+		"id":    float64(barObsID),
+		"title": "Trying to update bar from foo",
+	}}}
+	updateRes, err := updateHandler(context.Background(), updateReq)
+	if err != nil {
+		t.Fatalf("update handler error: %v", err)
+	}
+	if !updateRes.IsError {
+		t.Fatalf("expected cross-project update to be REJECTED, but it succeeded")
+	}
+	text := callResultText(t, updateRes)
+	if !strings.Contains(text, "Cannot update") || !strings.Contains(text, "bar") || !strings.Contains(text, "foo") {
+		t.Fatalf("expected cross-project rejection message, got %q", text)
 	}
 }
 
@@ -1348,7 +1441,7 @@ func TestDefaultSessionIDScopedByProject(t *testing.T) {
 
 func TestHandleSaveCreatesProjectScopedSession(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleSave(s)
+	h := handleSave(s, &SessionContext{})
 
 	// Save from project A without session_id
 	reqA := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
@@ -1394,7 +1487,7 @@ func TestHandleSaveCreatesProjectScopedSession(t *testing.T) {
 
 func TestHandleSavePromptCreatesProjectScopedSession(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleSavePrompt(s)
+	h := handleSavePrompt(s, &SessionContext{})
 
 	reqA := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"content": "How do I set up auth?",
@@ -1424,7 +1517,7 @@ func TestHandleSavePromptCreatesProjectScopedSession(t *testing.T) {
 
 func TestHandleSessionSummaryCreatesProjectScopedSession(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleSessionSummary(s)
+	h := handleSessionSummary(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"content": "Worked on auth module",
@@ -1442,7 +1535,7 @@ func TestHandleSessionSummaryCreatesProjectScopedSession(t *testing.T) {
 
 func TestHandleCapturePassiveCreatesProjectScopedSession(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleCapturePassive(s)
+	h := handleCapturePassive(s, &SessionContext{})
 
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
 		"content": "## Key Learnings:\nAuth needs rate limiting",
@@ -1460,7 +1553,7 @@ func TestHandleCapturePassiveCreatesProjectScopedSession(t *testing.T) {
 
 func TestExplicitSessionIDBypassesDefault(t *testing.T) {
 	s := newMCPTestStore(t)
-	h := handleSave(s)
+	h := handleSave(s, &SessionContext{})
 
 	// Provide explicit session_id — should NOT use defaultSessionID
 	req := mcppkg.CallToolRequest{Params: mcppkg.CallToolParams{Arguments: map[string]any{
